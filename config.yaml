@@ -1,0 +1,13 @@
+# Editable defaults for the app (informational; app uses UI + .user_config.json)
+currency: EUR
+emission_factors:
+  sea_kgco2_per_ton_km: 0.010
+  air_kgco2_per_ton_km: 0.600
+  road_kgco2_per_ton_km: 0.090
+  rail_kgco2_per_ton_km: 0.030
+  port_handling_kgco2_per_shipment: 50.0
+cost_params:
+  insurance_rate_pct: 1.0
+  port_handling_per_shipment: 250.0
+  customs_duty_pct: 0.0
+  other_fees_per_unit: 0.0

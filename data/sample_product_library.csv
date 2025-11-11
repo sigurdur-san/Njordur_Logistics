@@ -1,0 +1,6 @@
+product_name,exw_cost,sell_price,unit_weight_kg,unit_volume_m3,units_per_shipment,shipment_mode,distance_km,freight_per_shipment
+E-bike hub motor,120.0,210.0,3.2,0.012,1200,sea,10800,3500
+Golf club adapter,1.10,3.20,0.03,0.00012,40000,sea,10800,2200
+Phone case Mg shell,9.50,18.00,0.08,0.00035,100000,air,8800,12000
+Mg bicycle frame,220.0,380.0,1.5,0.032,600,sea,10800,4500
+Autoliv bracket AM60,2.40,4.50,0.22,0.0007,20000,road,1200,1800

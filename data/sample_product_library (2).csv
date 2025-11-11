@@ -1,0 +1,29 @@
+product_name,exw_cost,sell_price,unit_weight_kg,unit_volume_m3,units_per_shipment,shipment_mode,distance_km
+EV battery enclosure,55,80,18,0.035,500,sea,10800
+Steering housing,27,45,5,0.01,500,sea,10800
+Seat frame,48,70,7,0.025,500,sea,10800
+Electronics chassis,9,18,1.2,0.002,500,sea,10800
+Gearbox casing (Mg AZ91D),78,120,9,0.018,500,sea,10800
+Instrument panel crossbeam,62,95,6,0.022,500,sea,10800
+Steering wheel frame,20,35,0.85,0.005,500,sea,10800
+Door inner panel,36,60,3.5,0.015,500,sea,10800
+Seat base bracket,28,42,2,0.006,500,sea,10800
+Battery tray bracket,24,42,1.8,0.0045,500,sea,10800
+ADAS camera housing,12,22,0.25,0.001,500,sea,10800
+Power-tool housing,10,18,0.9,0.0022,500,sea,10800
+E-bike motor housing,22,38,1.5,0.0035,500,sea,10800
+Drone frame (pro),14,25,0.3,0.001,500,air,6000
+"Magnesium Wheel (19"")",80,160,7.4,0.045,500,sea,10800
+"Magnesium Wheel (18"")",72,145,6,0.04,500,sea,10800
+"Magnesium Wheel (20"")",90,180,8,0.05,500,sea,10800
+Magnesium Ingots,2400,3200,1000,0.5,20,sea,10800
+Magnesium laptop housing,65,110,1.2,0.0035,500,sea,10800
+Magnesium smartphone frame,22,45,0.35,0.0015,1000,air,6000
+Drone structural body (Mg alloy),50,95,1.1,0.0028,500,air,6000
+E-scooter fork/slim chassis (Mg alloy),80,140,2.8,0.007,500,sea,10800
+Golf club head / shaft adapter (Mg alloy),30,55,0.45,0.0015,1000,sea,10800
+Camera body / shutter housing (Mg alloy),42,78,0.8,0.0019,1000,sea,10800
+Laptop GPU/CPU cooler housing (Mg alloy),28,52,0.6,0.0015,1000,sea,10800
+Premium portable power-tool housing (Mg alloy),46,88,1.6,0.0042,500,sea,10800
+Medical-device housing (Mg alloy),68,125,1.4,0.0037,500,air,8000
+Premium luggage shell / suitcase frame (Mg alloy),110,210,3.5,0.009,500,sea,10800
