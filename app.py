@@ -1,7 +1,8 @@
-# app.py — Njörður Logistics — Margin Simulator (UI polished + robust logo)
+# app.py — Njörður Logistics Simulator (UI polished + robust logo)
 
 import os
 import base64
+from datetime import datetime
 from io import BytesIO
 from itertools import permutations
 from mimetypes import guess_type
@@ -22,7 +23,7 @@ from utils import (
 # PAGE CONFIG
 # =============================================================================
 st.set_page_config(
-    page_title="Njörður Logistics — Margin Simulator",
+    page_title="Njörður Logistics Simulator",
     page_icon="📦",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -173,6 +174,30 @@ hr.divider {{
   border-color: rgba(121,194,197,0.45);
 }}
 
+/* Save button styling - Njörður font, small, sleek, not bold (same as header) */
+.stButton>button {{
+  font-family: 'Njordur', ui-sans-serif, system-ui, sans-serif;
+}}
+
+/* Target Save buttons by class added by JavaScript - use exact font name from @font-face */
+.njordur-save-button {{
+  font-family: 'Njordur', ui-sans-serif, system-ui, sans-serif !important;
+  font-size: 0.85rem !important;
+  font-weight: normal !important;
+  letter-spacing: 0.05rem !important;
+}}
+
+
+
+/* Saved state buttons styling - smaller font for all sidebar buttons */
+[data-testid="stSidebar"] .stButton>button {{
+  font-size: 0.8rem !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0.4rem 0.6rem !important;
+}}
+
 .dataframe tbody tr:hover {{ background: rgba(121,194,197,0.06); }}
 
 /* narrow top spacing for centered header logo */
@@ -188,6 +213,7 @@ def load_logo_bytes() -> Tuple[Optional[bytes], Optional[str]]:
         DATA_DIR / "njordur_logo.png",
         DATA_DIR / "njordur_logo.svg",
         DATA_DIR / "njordur_logo.webp",
+        DATA_DIR / "Undirskrift-Logo.png",
         APP_DIR  / "njordur_logo.png",
         APP_DIR  / "njordur_logo.svg",
         APP_DIR  / "njordur_logo.webp",
@@ -207,8 +233,6 @@ def metric_card(title: str, value: str, delta: Optional[str] = None,
     """Reusable metric card."""
     klass = f"delta {delta_state}" if delta and delta_state in {"ok","warn","err"} else "delta"
     st.markdown('<div class="card tight">', unsafe_allow_html=True)
-    if help_text:
-        st.caption(help_text)
     st.markdown(f"""
         <div class="metric">
           <div class="label">{title}</div>
@@ -260,102 +284,172 @@ if "config" not in st.session_state:
         "cost_params": default_cost_params(),
         "currency": "EUR"
     }
+if "saved_states" not in st.session_state:
+    st.session_state.saved_states = []
+
+# Helper function to save current state
+def save_current_state(tab_name: str, state_data: dict, state_name: str = None):
+    """Save the current state to the saved states list."""
+    if state_name is None:
+        state_name = f"{tab_name} - {datetime.now().strftime('%Y-%m-%d %H:%M')}"
+    
+    # Handle DataFrame serialization
+    serialized_data = {}
+    for key, value in state_data.items():
+        if isinstance(value, pd.DataFrame):
+            # Convert DataFrame to dict for serialization
+            serialized_data[key] = value.to_dict('records')
+            serialized_data[f"{key}_is_df"] = True
+        else:
+            serialized_data[key] = value
+    
+    saved_state = {
+        "name": state_name,
+        "tab": tab_name,
+        "timestamp": datetime.now().strftime('%Y-%m-%d %H:%M'),
+        "data": serialized_data
+    }
+    st.session_state.saved_states.append(saved_state)
+    st.toast(f"Saved: {state_name}", icon="✅")
 
 # -----------------------------------------------------------------------------
-# SIDEBAR (Step 3)
+# SIDEBAR - Logo and Saved States
 # -----------------------------------------------------------------------------
 with st.sidebar:
     if logo_bytes:
         st.image(logo_bytes, use_container_width=True)
-    st.markdown('<div class="section-title">Configuration</div>', unsafe_allow_html=True)
-    currency = st.selectbox("Currency", ["EUR", "USD", "ISK", "GBP"],
-                            index=["EUR", "USD", "ISK", "GBP"].index(st.session_state.config["currency"])
-                            if st.session_state.config.get("currency") in ["EUR","USD","ISK","GBP"] else 0)
-    st.session_state.config["currency"] = currency
-
-    st.markdown('<div class="section-title">Emission Factors</div>', unsafe_allow_html=True)
-    ef = st.session_state.config["emission_factors"]
-    ef["sea_kgco2_per_ton_km"]  = st.number_input("Sea kgCO₂e per ton·km",  value=float(ef.get("sea_kgco2_per_ton_km", 0.01)), step=0.001, format="%.3f")
-    ef["road_kgco2_per_ton_km"] = st.number_input("Road kgCO₂e per ton·km", value=float(ef.get("road_kgco2_per_ton_km", 0.07)), step=0.001, format="%.3f")
-    ef["rail_kgco2_per_ton_km"] = st.number_input("Rail kgCO₂e per ton·km", value=float(ef.get("rail_kgco2_per_ton_km", 0.02)), step=0.001, format="%.3f")
-    ef["air_kgco2_per_ton_km"]  = st.number_input("Air kgCO₂e per ton·km",  value=float(ef.get("air_kgco2_per_ton_km", 0.60)), step=0.01,  format="%.2f")
-    ef["port_handling_kgco2_per_shipment"] = st.number_input("Port handling kgCO₂e/shipment", value=float(ef.get("port_handling_kgco2_per_shipment", 25.0)), step=1.0, format="%.0f")
-
-    st.markdown('<div class="section-title">Freight/Cost Params</div>', unsafe_allow_html=True)
-    cp = st.session_state.config["cost_params"]
-    cp["insurance_rate_pct"] = st.number_input("Insurance rate (% of cargo value)", value=float(cp["insurance_rate_pct"]), step=0.05, format="%.2f")
-    cp["port_handling_per_shipment"] = st.number_input(f"Inland/port handling per shipment ({currency})", value=float(cp["port_handling_per_shipment"]), step=1.0, format="%.2f")
-    cp["customs_duty_pct"] = st.number_input("Customs duty (% of CIF value)", value=float(cp["customs_duty_pct"]), step=0.1, format="%.2f")
-    cp["other_fees_per_unit"] = st.number_input(f"Other fees per unit ({currency})", value=float(cp["other_fees_per_unit"]), step=0.1, format="%.2f")
-
-    st.markdown('<hr class="divider">', unsafe_allow_html=True)
-    colA, colB = st.columns(2)
-    with colA:
-        if st.button("💾 Save Config", use_container_width=True):
-            save_user_config(st.session_state.config)
-            st.toast("Saved.", icon="✅")
-    with colB:
-        if st.button("↩️ Reset", use_container_width=True):
-            st.session_state.config = {
-                "emission_factors": default_emission_factors(),
-                "cost_params": default_cost_params(),
-                "currency": "EUR",
-            }
-            st.toast("Reset.", icon="🧹")
+    
+    st.markdown('<div class="section-title">Saved Pages</div>', unsafe_allow_html=True)
+    
+    if st.session_state.saved_states:
+        for idx, saved_state in enumerate(st.session_state.saved_states):
+            state_name = saved_state.get("name", f"Saved State {idx + 1}")
+            state_tab = saved_state.get("tab", "Unknown")
+            state_time = saved_state.get("timestamp", "")
+            
+            col1, col2 = st.columns([4, 1])
+            with col1:
+                # Truncate long names to fit on one line
+                display_name = state_name if len(state_name) <= 28 else state_name[:25] + "..."
+                if st.button(f"📄 {display_name}", key=f"load_{idx}", use_container_width=True):
+                    # Restore the saved state
+                    if "data" in saved_state:
+                        restore_data = saved_state["data"]
+                        # Handle DataFrame restoration
+                        for key, value in restore_data.items():
+                            if key.endswith("_is_df") and restore_data.get(key):
+                                df_key = key.replace("_is_df", "")
+                                if df_key in restore_data:
+                                    st.session_state[df_key] = pd.DataFrame(restore_data[df_key])
+                            elif not key.endswith("_is_df") and key != "tab":
+                                st.session_state[key] = value
+                        # Store which tab to switch to
+                        st.session_state["active_tab"] = state_tab
+                        st.session_state["restored_state_name"] = state_name
+                    st.rerun()
+            with col2:
+                # Delete button with smaller styling
+                if st.button("🗑️", key=f"delete_{idx}", use_container_width=True):
+                    st.session_state.saved_states.pop(idx)
+                    st.rerun()
+            
+            st.caption(f"{state_tab} • {state_time}")
+            if idx < len(st.session_state.saved_states) - 1:
+                st.markdown('<hr style="margin: 0.5rem 0; border: none; border-top: 1px solid var(--border);">', unsafe_allow_html=True)
+    
+    # Add JavaScript to style delete buttons and save buttons after render (only once)
+    if st.session_state.saved_states:
+        st.markdown("""
+            <script>
+            setTimeout(function() {
+                const buttons = document.querySelectorAll('[data-testid="stSidebar"] button');
+                buttons.forEach(btn => {
+                    if (btn.textContent.includes('🗑️')) {
+                        btn.style.fontSize = '0.65rem';
+                        btn.style.padding = '0.3rem 0.5rem';
+                        btn.style.minWidth = '2.5rem';
+                        btn.style.display = 'flex';
+                        btn.style.alignItems = 'center';
+                        btn.style.justifyContent = 'center';
+                        btn.style.lineHeight = '1';
+                    }
+                });
+            }, 100);
+            </script>
+        """, unsafe_allow_html=True)
+    
+    # Style save buttons with Njörður font (same as header) - using JavaScript for reliability
+    st.markdown("""
+        <script>
+        function styleSaveButtons() {
+            const allButtons = document.querySelectorAll('button');
+            allButtons.forEach(btn => {
+                const btnText = btn.textContent.trim();
+                if (btnText === 'Save') {
+                    // Use the exact font name from @font-face: 'Njordur'
+                    // Apply with setProperty and !important to override Streamlit defaults
+                    btn.style.setProperty('font-family', "'Njordur', ui-sans-serif, system-ui, sans-serif", 'important');
+                    btn.style.setProperty('font-size', '0.85rem', 'important');
+                    btn.style.setProperty('font-weight', 'normal', 'important');
+                    btn.style.setProperty('letter-spacing', '0.05rem', 'important');
+                    btn.style.setProperty('padding', '0.4rem 0.8rem', 'important');
+                    // Add a class for additional CSS targeting
+                    btn.classList.add('njordur-save-button');
+                    // Force reflow to ensure font loads
+                    btn.offsetHeight;
+                }
+            });
+        }
+        // Run multiple times to catch dynamically rendered buttons
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', styleSaveButtons);
+        } else {
+            styleSaveButtons();
+        }
+        setTimeout(styleSaveButtons, 100);
+        setTimeout(styleSaveButtons, 300);
+        setTimeout(styleSaveButtons, 500);
+        // Also use MutationObserver to catch buttons added later
+        const observer = new MutationObserver(styleSaveButtons);
+        observer.observe(document.body, { childList: true, subtree: true });
+        </script>
+    """, unsafe_allow_html=True)
+    
+    if not st.session_state.saved_states:
+        st.caption("No saved pages yet. Use the Save button in any tab to save your current state.")
 
 # -----------------------------------------------------------------------------
-# HEADER: centered logo + title (Step 4)
+# HEADER: title only (logo is in sidebar)
 # -----------------------------------------------------------------------------
-st.markdown('<div class="header-wrap">', unsafe_allow_html=True)
-c0, c1, c2 = st.columns([1, 2, 1])
-with c1:
-    if logo_bytes:
-        st.image(logo_bytes, use_container_width=False, width=160)
-st.markdown("</div>", unsafe_allow_html=True)
-st.markdown("<h1 style='text-align: center; margin-top: -0.4rem;'>Njörður Logistics — Margin Simulator</h1>", unsafe_allow_html=True)
-
-# Top metric deck (placeholders wired if data exists)
-total_margin = "—"; margin_delta = ""
-mdi_value = "—"; mdi_delta = ""
-breakeven_rate = "—"
-co2e_estimate_text = "—"; co2e_delta = ""
-
-if st.session_state.product_df is not None:
-    try:
-        results_tmp = compute_landed_costs(
-            st.session_state.product_df.copy(),
-            currency=st.session_state.config["currency"],
-            cost_params=st.session_state.config["cost_params"]
-        )
-        results_tmp = co2_estimate(results_tmp, emission_factors=st.session_state.config["emission_factors"])
-        mdi_tmp = compute_margin_density_index(results_tmp)
-
-        total_margin_val = float(results_tmp.get("unit_margin", pd.Series([0.0])).sum())
-        total_margin = fmt_money(total_margin_val, st.session_state.config["currency"])
-        mdi_value = f"{fmt_money(float(np.nanmean(mdi_tmp)) if hasattr(mdi_tmp, '__iter__') else float(mdi_tmp), st.session_state.config['currency'])} / m³"
-        breakeven_rate = f"{fmt_money(float(results_tmp.get('freight_per_shipment', pd.Series([0.0])).mean()), st.session_state.config['currency'])} / ctr"
-        co2e_total = float(results_tmp.get("co2e_per_shipment", pd.Series([0.0])).sum())
-        co2e_estimate_text = f"{co2e_total/1000:.1f} t CO₂e"
-    except Exception:
-        pass
-
-m1, m2, m3, m4 = st.columns([1,1,1,1])
-with m1: metric_card("Total Margin", total_margin, margin_delta or None, "ok" if margin_delta.startswith("+") else None, "After freight + duties")
-with m2: metric_card("Margin Density Index", mdi_value, mdi_delta or None, "ok" if mdi_delta.startswith("+") else None, "Per cubic meter")
-with m3: metric_card("Break-even Freight", breakeven_rate, None, None, "Container-level threshold")
-with m4: metric_card("Shipment CO₂e", co2e_estimate_text, co2e_delta or None, "ok" if co2e_delta.startswith("−") else None, "Mode + distance weighted")
-
-st.markdown('<hr class="divider">', unsafe_allow_html=True)
+st.markdown("<h1 style='text-align: center; margin-top: -0.4rem; font-family: \"Njordur\", ui-sans-serif, system-ui, sans-serif; font-size: 2rem; font-weight: normal;'>Njörður Logistics Simulator</h1>", unsafe_allow_html=True)
 
 # -----------------------------------------------------------------------------
 # WORKBENCH + RESULTS (Steps 5,6,9)
 # -----------------------------------------------------------------------------
 tabs = st.tabs(["📚 Library Mode", "📦 Single-Product Mode", "🧮 Quick Order"])
 
+# Show message if a state was just restored
+if "restored_state_name" in st.session_state:
+    st.success(f"✅ Restored: {st.session_state.restored_state_name}")
+    # Clear the message after showing
+    del st.session_state["restored_state_name"]
+
 # ==============================================================================
 # TAB 1: LIBRARY MODE
 # ==============================================================================
 with tabs[0]:
+    # Save button
+    save_col1, save_col2 = st.columns([3, 1])
+    with save_col1:
+        save_name_lib = st.text_input("Save as", placeholder="Enter name for this saved state", key="save_name_lib", label_visibility="collapsed")
+    with save_col2:
+        if st.button("Save", key="save_lib", use_container_width=True):
+            state_data = {
+                "product_df": st.session_state.product_df,
+                "config": st.session_state.config.copy()
+            }
+            save_current_state("Library Mode", state_data, save_name_lib if save_name_lib else None)
+    
     st.caption("Upload a product sheet to compute landed costs, CO₂, break-even freight, and Margin Density Index (MDI).")
 
     st.markdown('<div class="section-title">Product Library</div>', unsafe_allow_html=True)
@@ -376,9 +470,19 @@ with tabs[0]:
         else:
             st.session_state.product_df = df
             st.success(f"Loaded {len(df)} rows.")
+    
+    # Show restored state message if applicable
+    if "product_df" in st.session_state and st.session_state.product_df is not None:
+        if isinstance(st.session_state.product_df, pd.DataFrame) and len(st.session_state.product_df) > 0:
+            if not uploaded:  # Only show if not just uploaded
+                st.info(f"📄 Using saved data: {len(st.session_state.product_df)} products loaded.")
     st.markdown('</div>', unsafe_allow_html=True)
 
     if st.session_state.product_df is not None:
+        # Ensure it's a DataFrame
+        if not isinstance(st.session_state.product_df, pd.DataFrame):
+            if isinstance(st.session_state.product_df, list):
+                st.session_state.product_df = pd.DataFrame(st.session_state.product_df)
         df = st.session_state.product_df.copy()
 
         # Validation
@@ -453,54 +557,123 @@ with tabs[0]:
 # TAB 2: SINGLE-PRODUCT MODE
 # ==============================================================================
 with tabs[1]:
-    st.caption("Enter one product’s parameters → units per container, utilization, per-unit freight, delivered margin, MDI, and CO₂.")
+    # Save button
+    save_col1, save_col2 = st.columns([3, 1])
+    with save_col1:
+        save_name_sp = st.text_input("Save as", placeholder="Enter name for this saved state", key="save_name_sp", label_visibility="collapsed")
+    with save_col2:
+        save_button_sp = st.button("Save", key="save_sp", use_container_width=True)
+    
+    st.markdown("### Product Analysis Calculator")
+    st.caption("Analyze a single product's shipping economics, container utilization, margins, and CO₂ emissions across different shipment options.")
 
-    # ---- Workbench (Step 5)
-    st.markdown('<div class="section-title">Workbench</div>', unsafe_allow_html=True)
+    # ---- Product Information
+    st.markdown('<div class="section-title">Product Information</div>', unsafe_allow_html=True)
     wb = st.container()
     with wb:
-        left, right = st.columns([0.38, 0.62])
+        left, right = st.columns([0.42, 0.58])
 
         with left:
             st.markdown('<div class="card">', unsafe_allow_html=True)
-            st.subheader("Input")
-            product_name = st.text_input("Product name", value="18\" Alloy Wheel (boxed)")
+            st.markdown("**Product Details**")
+            # Get restored values or use defaults
+            default_product_name = st.session_state.get("product_name", "18\" Alloy Wheel (boxed)")
+            default_box_L = st.session_state.get("box_L_cm", 52.0)
+            default_box_W = st.session_state.get("box_W_cm", 52.0)
+            default_box_H = st.session_state.get("box_H_cm", 28.0)
+            default_weight = st.session_state.get("unit_weight_kg", 12.0)
+            default_exw = st.session_state.get("exw_cost", 80.0)
+            default_sell = st.session_state.get("sell_price", 140.0)
+            default_inland = st.session_state.get("inland_per_shipment", float(st.session_state.config["cost_params"]["port_handling_per_shipment"]))
+            default_insurance = st.session_state.get("insurance_pct", float(st.session_state.config["cost_params"]["insurance_rate_pct"]))
+            default_duty = st.session_state.get("duty_pct", float(st.session_state.config["cost_params"]["customs_duty_pct"]))
+            default_other = st.session_state.get("other_fee_unit", float(st.session_state.config["cost_params"]["other_fees_per_unit"]))
+            default_incoterm_idx = ["EXW","CIF","DDP"].index(st.session_state.get("incoterm", "EXW")) if st.session_state.get("incoterm", "EXW") in ["EXW","CIF","DDP"] else 0
+            default_mode_idx = ["sea","road","rail","air"].index(st.session_state.get("transport_mode", "sea")) if st.session_state.get("transport_mode", "sea") in ["sea","road","rail","air"] else 0
+            default_distance = st.session_state.get("distance_km", 10800.0)
+            default_fcl_20 = st.session_state.get("fcl_20", 6500.0)
+            default_fcl_40 = st.session_state.get("fcl_40", 10500.0)
+            default_fcl_40hc = st.session_state.get("fcl_40hc", 11000.0)
+            default_payload_20 = st.session_state.get("max_payload_20", 28200.0)
+            default_payload_40 = st.session_state.get("max_payload_40", 26500.0)
+            default_payload_40hc = st.session_state.get("max_payload_40hc", 26500.0)
+            default_lcl_units = st.session_state.get("lcl_units", 13)
+            default_lcl_rate = st.session_state.get("lcl_rate_per_cbm", 85.0)
+            
+            product_name = st.text_input("Product Name", value=default_product_name, label_visibility="collapsed", placeholder="Enter product name")
 
+            st.markdown('<div style="margin: 0.8rem 0 0.5rem 0; font-size: 0.85rem; color: var(--muted);">Package Dimensions</div>', unsafe_allow_html=True)
             c1, c2, c3 = st.columns(3)
-            box_L_cm = c1.number_input("Box Length (cm)", value=52.0, step=0.5, format="%.1f")
-            box_W_cm = c2.number_input("Box Width (cm)",  value=52.0, step=0.5, format="%.1f")
-            box_H_cm = c3.number_input("Box Height (cm)", value=28.0, step=0.5, format="%.1f")
+            box_L_cm = c1.number_input("Length (cm)", value=default_box_L, step=0.5, format="%.1f", key="box_l")
+            box_W_cm = c2.number_input("Width (cm)",  value=default_box_W, step=0.5, format="%.1f", key="box_w")
+            box_H_cm = c3.number_input("Height (cm)", value=default_box_H, step=0.5, format="%.1f", key="box_h")
 
-            unit_weight_kg = st.number_input("Weight per unit incl. packaging (kg)", value=12.0, step=0.1, format="%.1f")
-            exw_cost = st.number_input(f"Manufacturing/EXW cost ({st.session_state.config['currency']}/unit)", value=80.0, step=0.1, format="%.2f")
-            sell_price = st.number_input(f"Sales price ({st.session_state.config['currency']}/unit)", value=140.0, step=0.1, format="%.2f")
+            st.markdown('<div style="margin: 1rem 0 0.5rem 0; font-size: 0.85rem; color: var(--muted);">Weight & Pricing</div>', unsafe_allow_html=True)
+            unit_weight_kg = st.number_input("Unit Weight (kg)", value=default_weight, step=0.1, format="%.1f", help="Including packaging")
+            exw_cost = st.number_input(f"EXW Cost ({st.session_state.config['currency']}/unit)", value=default_exw, step=0.1, format="%.2f", help="Manufacturing cost at origin")
+            sell_price = st.number_input(f"Selling Price ({st.session_state.config['currency']}/unit)", value=default_sell, step=0.1, format="%.2f")
 
-            st.markdown("**Shipment Costs**")
-            inland_per_shipment = st.number_input("Inland handling per shipment", value=float(st.session_state.config["cost_params"]["port_handling_per_shipment"]), step=1.0, format="%.2f")
-            insurance_pct = st.number_input("Insurance (% of cargo value)", value=float(st.session_state.config["cost_params"]["insurance_rate_pct"]), step=0.05, format="%.2f")
-            duty_pct = st.number_input("Duty (% of declared/CIF value)", value=float(st.session_state.config["cost_params"]["customs_duty_pct"]), step=0.1, format="%.2f")
-            other_fee_unit = st.number_input("Other fees per unit", value=float(st.session_state.config["cost_params"]["other_fees_per_unit"]), step=0.1, format="%.2f")
+            st.markdown('<hr class="divider">', unsafe_allow_html=True)
+            st.markdown('<div style="margin: 0.5rem 0; font-size: 0.85rem; color: var(--muted);">Additional Costs</div>', unsafe_allow_html=True)
+            inland_per_shipment = st.number_input("Inland Handling", value=default_inland, step=1.0, format="%.2f", help="Per shipment")
+            insurance_pct = st.number_input("Insurance Rate (%)", value=default_insurance, step=0.05, format="%.2f", help="Percentage of cargo value")
+            duty_pct = st.number_input("Customs Duty (%)", value=default_duty, step=0.1, format="%.2f", help="Percentage of CIF value")
+            other_fee_unit = st.number_input("Other Fees per Unit", value=default_other, step=0.1, format="%.2f")
 
-            st.markdown("**Commercial Terms & Transport**")
-            incoterm = st.selectbox("Incoterm", ["EXW","CIF","DDP"], index=0,
-                                    help="EXW: you pay all logistics; CIF: freight+insurance included to port; DDP: seller covers freight+insurance+duty+inland.")
-            transport_mode = st.selectbox("Transport mode", ["sea","road","rail","air"], index=0)
-            distance_km = st.number_input("Distance (km)", value=10800.0, step=50.0, format="%.0f")
+            st.markdown('<hr class="divider">', unsafe_allow_html=True)
+            st.markdown('<div style="margin: 0.5rem 0; font-size: 0.85rem; color: var(--muted);">Shipping Terms</div>', unsafe_allow_html=True)
+            incoterm = st.selectbox("Incoterm", ["EXW","CIF","DDP"], index=default_incoterm_idx,
+                                    help="EXW: buyer pays all logistics; CIF: freight+insurance to port included; DDP: seller covers all costs")
+            transport_mode = st.selectbox("Transport Mode", ["sea","road","rail","air"], index=default_mode_idx)
+            distance_km = st.number_input("Distance (km)", value=default_distance, step=50.0, format="%.0f")
 
-            st.markdown("**FCL Freight (per container)**")
-            fcl_20 = st.number_input("20ft rate", value=6500.0, step=50.0, format="%.2f")
-            fcl_40 = st.number_input("40ft rate", value=10500.0, step=50.0, format="%.2f")
-            fcl_40hc = st.number_input("40HC rate", value=11000.0, step=50.0, format="%.2f")
+            st.markdown('<hr class="divider">', unsafe_allow_html=True)
+            st.markdown('<div style="margin: 0.5rem 0; font-size: 0.85rem; color: var(--muted);">FCL Container Rates</div>', unsafe_allow_html=True)
+            fcl_20 = st.number_input("20ft Container Rate", value=default_fcl_20, step=50.0, format="%.2f")
+            fcl_40 = st.number_input("40ft Container Rate", value=default_fcl_40, step=50.0, format="%.2f")
+            fcl_40hc = st.number_input("40HC Container Rate", value=default_fcl_40hc, step=50.0, format="%.2f")
 
-            st.markdown("**Container payload (editable)**")
-            max_payload_20 = st.number_input("20ft max payload (kg)", value=28200.0, step=100.0, format="%.0f")
-            max_payload_40 = st.number_input("40ft max payload (kg)", value=26500.0, step=100.0, format="%.0f")
-            max_payload_40hc = st.number_input("40HC max payload (kg)", value=26500.0, step=100.0, format="%.0f")
+            st.markdown('<hr class="divider">', unsafe_allow_html=True)
+            st.markdown('<div style="margin: 0.5rem 0; font-size: 0.85rem; color: var(--muted);">Container Payload Limits</div>', unsafe_allow_html=True)
+            max_payload_20 = st.number_input("20ft Max Payload (kg)", value=default_payload_20, step=100.0, format="%.0f")
+            max_payload_40 = st.number_input("40ft Max Payload (kg)", value=default_payload_40, step=100.0, format="%.0f")
+            max_payload_40hc = st.number_input("40HC Max Payload (kg)", value=default_payload_40hc, step=100.0, format="%.0f")
 
-            st.markdown("**LCL**")
-            lcl_units = st.number_input("Units (LCL lot)", value=13, step=1)
-            lcl_rate_per_cbm = st.number_input("LCL rate (per CBM)", value=85.0, step=1.0, format="%.2f")
+            st.markdown('<hr class="divider">', unsafe_allow_html=True)
+            st.markdown('<div style="margin: 0.5rem 0; font-size: 0.85rem; color: var(--muted);">LCL Options</div>', unsafe_allow_html=True)
+            lcl_units = st.number_input("LCL Lot Size (units)", value=default_lcl_units, step=1)
+            lcl_rate_per_cbm = st.number_input("LCL Rate (per CBM)", value=default_lcl_rate, step=1.0, format="%.2f")
             st.markdown('</div>', unsafe_allow_html=True)
+            
+            # Handle save button click
+            if save_button_sp:
+                state_data = {
+                    "product_name": product_name,
+                    "box_L_cm": box_L_cm,
+                    "box_W_cm": box_W_cm,
+                    "box_H_cm": box_H_cm,
+                    "unit_weight_kg": unit_weight_kg,
+                    "exw_cost": exw_cost,
+                    "sell_price": sell_price,
+                    "inland_per_shipment": inland_per_shipment,
+                    "insurance_pct": insurance_pct,
+                    "duty_pct": duty_pct,
+                    "other_fee_unit": other_fee_unit,
+                    "incoterm": incoterm,
+                    "transport_mode": transport_mode,
+                    "distance_km": distance_km,
+                    "fcl_20": fcl_20,
+                    "fcl_40": fcl_40,
+                    "fcl_40hc": fcl_40hc,
+                    "max_payload_20": max_payload_20,
+                    "max_payload_40": max_payload_40,
+                    "max_payload_40hc": max_payload_40hc,
+                    "lcl_units": lcl_units,
+                    "lcl_rate_per_cbm": lcl_rate_per_cbm,
+                    "config": st.session_state.config.copy(),
+                    "tab": "Single-Product Mode"
+                }
+                save_current_state("Single-Product Mode", state_data, save_name_sp if save_name_sp else None)
 
         with right:
             # Derived values
@@ -508,9 +681,16 @@ with tabs[1]:
             unit_dims_m = (box_L_cm/100.0, box_W_cm/100.0, box_H_cm/100.0)
 
             st.markdown('<div class="card">', unsafe_allow_html=True)
-            st.subheader("Computed")
-            st.write(f"• Unit volume: **{unit_volume_m3:.6f} m³** • Unit weight: **{unit_weight_kg:.2f} kg**")
-            st.write(f"• Cost/Price: **{fmt_money(exw_cost, st.session_state.config['currency'])} → {fmt_money(sell_price, st.session_state.config['currency'])}**")
+            st.markdown("**Product Summary**")
+            col1, col2 = st.columns(2)
+            with col1:
+                st.metric("Unit Volume", f"{unit_volume_m3:.4f} m³")
+                st.metric("Unit Weight", f"{unit_weight_kg:.2f} kg")
+            with col2:
+                st.metric("EXW Cost", fmt_money(exw_cost, st.session_state.config['currency']))
+                st.metric("Selling Price", fmt_money(sell_price, st.session_state.config['currency']))
+            margin_before_freight = sell_price - exw_cost
+            st.markdown(f'<div style="margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9rem;">Gross Margin: <b style="color: var(--ok);">{fmt_money(margin_before_freight, st.session_state.config["currency"])}</b> ({((margin_before_freight/sell_price)*100):.1f}%)</div>', unsafe_allow_html=True)
             st.markdown('</div>', unsafe_allow_html=True)
 
             # Container geometry
@@ -580,17 +760,21 @@ with tabs[1]:
             co2_unit_lcl = co2_shipment_lcl / max(lcl_units, 1)
 
             st.markdown('<div class="card">', unsafe_allow_html=True)
-            st.subheader("LCL Lot Size")
-            st.write(
-                f'Per-unit freight **{fmt_money(lcl_freight/max(lcl_units,1), st.session_state.config["currency"])}** · '
-                f'Delivered margin **{fmt_money(margin_lcl, st.session_state.config["currency"])}** · '
-                f'MDI **{mdi_lcl:,.0f} {st.session_state.config["currency"]}/m³** · '
-                f'CO₂ **{co2_unit_lcl:,.2f} kg/unit** · **{co2_shipment_lcl:,.0f} kg/shipment**'
-            )
+            st.markdown("**LCL Shipment Analysis**")
+            lcl_col1, lcl_col2, lcl_col3 = st.columns(3)
+            with lcl_col1:
+                st.metric("Freight per Unit", fmt_money(lcl_freight/max(lcl_units,1), st.session_state.config["currency"]))
+                st.metric("Total Freight", fmt_money(lcl_freight, st.session_state.config["currency"]))
+            with lcl_col2:
+                st.metric("Unit Margin", fmt_money(margin_lcl, st.session_state.config["currency"]))
+                st.metric("Margin Density", f"{mdi_lcl:,.0f} {st.session_state.config['currency']}/m³")
+            with lcl_col3:
+                st.metric("CO₂ per Unit", f"{co2_unit_lcl:,.2f} kg")
+                st.metric("Total CO₂", f"{co2_shipment_lcl:,.0f} kg")
             st.markdown('</div>', unsafe_allow_html=True)
 
             # FCL blocks
-            st.markdown('<div class="section-title">Shipment Economics — FCL</div>', unsafe_allow_html=True)
+            st.markdown('<div class="section-title">Full Container Load (FCL) Analysis</div>', unsafe_allow_html=True)
             for name, meta in containers.items():
                 dims = meta["dims"]
                 pack = best_pack(dims, meta["payload"], unit_dims_m, unit_weight_kg)
@@ -614,64 +798,82 @@ with tabs[1]:
                 )
 
                 st.markdown('<div class="card">', unsafe_allow_html=True)
-                st.markdown(f"### {name}")
+                st.markdown(f"### {name} Container")
 
                 # utilization bar
                 st.markdown(
-                    f'<div style="height:10px;background:#2b2f3a;border-radius:999px;overflow:hidden;">'
-                    f'<div style="height:100%;width:{min(100,max(0,vol_util_pct))}%;background:{ACCENT};"></div>'
-                    f'</div>',
+                    f'<div style="margin: 0.5rem 0 1rem 0;"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem;"><span style="font-size: 0.85rem; color: var(--muted);">Volume Utilization</span><span style="font-size: 0.85rem; color: var(--muted);">{vol_util_pct:.1f}%</span></div>'
+                    f'<div style="height:12px;background:#2b2f3a;border-radius:999px;overflow:hidden;">'
+                    f'<div style="height:100%;width:{min(100,max(0,vol_util_pct))}%;background:{ACCENT};transition: width 0.3s;"></div>'
+                    f'</div></div>',
                     unsafe_allow_html=True
                 )
 
+                # Main metrics
                 c1, c2, c3, c4 = st.columns(4)
-                c1.metric("Units per shipment", f"{units}")
-                c2.metric("Volume util.", f"{vol_util_pct:.1f}%")
-                c3.metric(f"Per-unit freight ({st.session_state.config['currency']})", f"{per_unit_freight:,.2f}")
-                c4.metric("Margin density", f"{mdi:,.0f}")
+                c1.metric("Units per Container", f"{units:,}")
+                c2.metric("Volume Utilization", f"{vol_util_pct:.1f}%")
+                c3.metric("Freight per Unit", fmt_money(per_unit_freight, st.session_state.config['currency']))
+                c4.metric("Margin Density Index", f"{mdi:,.0f} {st.session_state.config['currency']}/m³")
 
+                st.markdown('<hr class="divider">', unsafe_allow_html=True)
+
+                # Limiter and headroom
                 lc1, lc2, lc3 = st.columns(3)
                 if limiter_res["limiter"] == "weight":
-                    limiter_label = f"Weight-limited @ {limiter_res['binding_units']} units"
-                    abs_label = f"{limiter_res['other_headroom_abs']:.2f} m³ free"
+                    limiter_label = f"Weight-limited ({limiter_res['binding_units']} units)"
+                    abs_label = f"{limiter_res['other_headroom_abs']:.2f} m³ available"
+                    limiter_color = WARN
                 elif limiter_res["limiter"] == "volume":
-                    limiter_label = f"Volume-limited @ {limiter_res['binding_units']} units"
-                    abs_label = f"{limiter_res['other_headroom_abs']:.0f} kg free"
+                    limiter_label = f"Volume-limited ({limiter_res['binding_units']} units)"
+                    abs_label = f"{limiter_res['other_headroom_abs']:.0f} kg available"
+                    limiter_color = WARN
                 elif limiter_res["limiter"] == "none":
-                    limiter_label = "Not feasible (too large/heavy)"
-                    abs_label = "n/a"
+                    limiter_label = "Not feasible"
+                    abs_label = "Product too large/heavy"
+                    limiter_color = ERR
                 else:
-                    limiter_label = "Limiter: unknown"
+                    limiter_label = "Unknown"
                     abs_label = "n/a"
+                    limiter_color = MUTED
 
-                lc1.metric("Limiter", limiter_label)
-                lc2.metric("Headroom (other, %)", f"{limiter_res['other_headroom_pct']*100:,.1f}%")
-                lc3.metric("Headroom (other, abs)", abs_label)
+                lc1.markdown(f'<div style="font-size: 0.85rem; color: var(--muted);">Capacity Limiter</div><div style="color: {limiter_color}; font-weight: 600;">{limiter_label}</div>', unsafe_allow_html=True)
+                lc2.metric("Available Headroom (%)", f"{limiter_res['other_headroom_pct']*100:,.1f}%")
+                lc3.markdown(f'<div style="font-size: 0.85rem; color: var(--muted);">Available Headroom</div><div style="color: var(--muted);">{abs_label}</div>', unsafe_allow_html=True)
 
-                if limiter_res["note"]:
-                    st.caption(limiter_res["note"])
-                else:
-                    st.caption("Limiter is threshold-based (payload vs cube). Geometric packing may reduce effective units.")
-
+                # Orientation info
                 Lc, Wc, Hc = dims
                 if pack["orientation"]:
                     L, W, H = pack["orientation"]
-                    st.caption(f"Best orientation: {L:.2f}×{H:.2f}×{W:.2f} | Container: {Lc:.2f}×{Wc:.2f}×{Hc:.2f}")
+                    st.caption(f"📦 Optimal packing: {L:.2f}m × {H:.2f}m × {W:.2f}m | Container: {Lc:.2f}m × {Wc:.2f}m × {Hc:.2f}m")
 
-                st.markdown(
-                    f'<div style="color:{MUTED};font-size:0.95rem;">'
-                    f'Delivered margin (unit): <b>{fmt_money(unit_margin, st.session_state.config["currency"])}</b> · '
-                    f'Delivered margin (shipment): <b>{fmt_money(unit_margin*units, st.session_state.config["currency"])}</b> · '
-                    f'CO₂: <b>{co2_unit:,.2f} kg/unit</b> · <b>{co2_shipment:,.0f} kg/shipment</b>'
-                    f'</div>',
-                    unsafe_allow_html=True
-                )
+                st.markdown('<hr class="divider">', unsafe_allow_html=True)
+
+                # Financial and environmental summary
+                st.markdown("**Economics & Environmental Impact**")
+                econ_col1, econ_col2, econ_col3, econ_col4 = st.columns(4)
+                with econ_col1:
+                    st.metric("Unit Margin", fmt_money(unit_margin, st.session_state.config["currency"]))
+                with econ_col2:
+                    st.metric("Total Shipment Margin", fmt_money(unit_margin*units, st.session_state.config["currency"]))
+                with econ_col3:
+                    st.metric("CO₂ per Unit", f"{co2_unit:,.2f} kg")
+                with econ_col4:
+                    st.metric("Total CO₂", f"{co2_shipment:,.0f} kg")
+                
                 st.markdown('</div>', unsafe_allow_html=True)
 
 # ==============================================================================
 # TAB 3: QUICK ORDER (single quote → margin after freight) — with Shipment Type
 # ==============================================================================
 with tabs[2]:
+    # Save button
+    save_col1, save_col2 = st.columns([3, 1])
+    with save_col1:
+        save_name_qo = st.text_input("Save as", placeholder="Enter name for this saved state", key="save_name_qo", label_visibility="collapsed")
+    with save_col2:
+        save_button_qo = st.button("Save", key="save_qo", use_container_width=True)
+    
     st.caption("Fast calculator: enter a customer order and the freight quote to get margin after freight.")
 
     left, right = st.columns([0.45, 0.55])
@@ -680,46 +882,86 @@ with tabs[2]:
         st.markdown('<div class="card">', unsafe_allow_html=True)
         st.subheader("Order Inputs")
 
-        q_product = st.text_input("Product name", value='Magnesium Wheel (18")')
-        q_qty = st.number_input("Order quantity (units)", min_value=1, value=2500, step=50)
+        # Get restored values or use defaults
+        default_q_product = st.session_state.get("q_product", 'Magnesium Wheel (18")')
+        default_q_qty = st.session_state.get("q_qty", 2500)
+        default_q_sell = st.session_state.get("q_sell", 145.0)
+        default_q_exw = st.session_state.get("q_exw", 72.0)
+        default_ship_type_idx = ["LCL", "20ft", "40ft", "40HC"].index(st.session_state.get("ship_type", "40ft")) if st.session_state.get("ship_type", "40ft") in ["LCL", "20ft", "40ft", "40HC"] else 2
+        default_q_quote_type_idx = ["Total shipment", "Per container", "Per unit"].index(st.session_state.get("q_quote_type", "Per container")) if st.session_state.get("q_quote_type", "Per container") in ["Total shipment", "Per container", "Per unit"] else 1
+        default_q_freight_quote = st.session_state.get("q_freight_quote", 10500.0)
+        default_q_units_per_ctr = st.session_state.get("q_units_per_ctr", 1000)
+        default_unit_volume_m3 = st.session_state.get("unit_volume_m3", 0.0400)
+        default_lcl_rate_per_cbm = st.session_state.get("lcl_rate_per_cbm", 85.0)
+        default_incoterm_q_idx = ["EXW", "CIF", "DDP"].index(st.session_state.get("incoterm_q", "EXW")) if st.session_state.get("incoterm_q", "EXW") in ["EXW", "CIF", "DDP"] else 0
+        default_q_ins_pct = st.session_state.get("q_ins_pct", float(st.session_state.config["cost_params"]["insurance_rate_pct"]))
+        default_q_duty_pct = st.session_state.get("q_duty_pct", float(st.session_state.config["cost_params"]["customs_duty_pct"]))
+        default_q_inland = st.session_state.get("q_inland", float(st.session_state.config["cost_params"]["port_handling_per_shipment"]))
+        default_q_other_u = st.session_state.get("q_other_u", float(st.session_state.config["cost_params"]["other_fees_per_unit"]))
+
+        q_product = st.text_input("Product name", value=default_q_product)
+        q_qty = st.number_input("Order quantity (units)", min_value=1, value=default_q_qty, step=50)
 
         # Commercials
-        q_sell = st.number_input(f"Unit price — sell ({st.session_state.config['currency']})", min_value=0.0, value=145.0, step=1.0, format="%.2f")
-        q_exw  = st.number_input(f"Cost of goods — EXW ({st.session_state.config['currency']})", min_value=0.0, value=72.0, step=1.0, format="%.2f")
+        q_sell = st.number_input(f"Unit price — sell ({st.session_state.config['currency']})", min_value=0.0, value=default_q_sell, step=1.0, format="%.2f")
+        q_exw  = st.number_input(f"Cost of goods — EXW ({st.session_state.config['currency']})", min_value=0.0, value=default_q_exw, step=1.0, format="%.2f")
 
         # Shipment type
-        ship_type = st.selectbox("Shipment type", ["LCL", "20ft", "40ft", "40HC"], index=2)
+        ship_type = st.selectbox("Shipment type", ["LCL", "20ft", "40ft", "40HC"], index=default_ship_type_idx)
 
         # --- LCL inputs (per CBM) ---
         if ship_type == "LCL":
-            unit_volume_m3 = st.number_input("Unit volume (m³)", min_value=0.0001, value=0.0400, step=0.001, format="%.4f",
+            unit_volume_m3 = st.number_input("Unit volume (m³)", min_value=0.0001, value=default_unit_volume_m3, step=0.001, format="%.4f",
                                              help="Volume per unit including packaging.")
             lcl_rate_per_cbm = st.number_input(f"LCL rate (per CBM, {st.session_state.config['currency']})",
-                                               min_value=0.0, value=85.0, step=1.0, format="%.2f")
+                                               min_value=0.0, value=default_lcl_rate_per_cbm, step=1.0, format="%.2f")
             # For LCL we ignore 'quote type' and use per-CBM rate
             q_quote_type = "Per unit (derived)"
             q_freight_quote = 0.0
             q_units_per_ctr = None
         else:
             # --- FCL inputs (per container / shipment / unit) ---
-            q_quote_type = st.selectbox("Freight quote type", ["Total shipment", "Per container", "Per unit"], index=1,
+            q_quote_type = st.selectbox("Freight quote type", ["Total shipment", "Per container", "Per unit"], index=default_q_quote_type_idx,
                                         help="If 'Per container', set Units per container below.")
             q_freight_quote = st.number_input(f"Freight quote amount ({st.session_state.config['currency']})",
-                                              min_value=0.0, value=10500.0, step=50.0, format="%.2f")
+                                              min_value=0.0, value=default_q_freight_quote, step=50.0, format="%.2f")
             # You can estimate this from packing models later; for now user can enter it.
-            default_upc = 1000 if ship_type in {"40ft","40HC"} else 600
+            default_upc = default_q_units_per_ctr if default_q_units_per_ctr else (1000 if ship_type in {"40ft","40HC"} else 600)
             q_units_per_ctr = st.number_input("Units per container (FCL only)",
                                               min_value=1, value=default_upc, step=10)
 
         # Terms & adders (reuse sidebar config)
-        incoterm_q = st.selectbox("Incoterm", ["EXW", "CIF", "DDP"], index=0,
+        incoterm_q = st.selectbox("Incoterm", ["EXW", "CIF", "DDP"], index=default_incoterm_q_idx,
                                   help="EXW: you pay all logistics; CIF: freight+insurance to port included by seller; DDP: seller covers freight/insurance/duty/inland.")
         cp = st.session_state.config["cost_params"]
-        q_ins_pct   = st.number_input("Insurance rate (% of cargo value)", value=float(cp["insurance_rate_pct"]), step=0.05, format="%.2f")
-        q_duty_pct  = st.number_input("Customs duty (% of CIF value)", value=float(cp["customs_duty_pct"]), step=0.1, format="%.2f")
-        q_inland    = st.number_input(f"Inland/port handling per shipment ({st.session_state.config['currency']})", value=float(cp["port_handling_per_shipment"]), step=10.0, format="%.2f")
-        q_other_u   = st.number_input(f"Other fees per unit ({st.session_state.config['currency']})", value=float(cp["other_fees_per_unit"]), step=0.1, format="%.2f")
+        q_ins_pct   = st.number_input("Insurance rate (% of cargo value)", value=default_q_ins_pct, step=0.05, format="%.2f")
+        q_duty_pct  = st.number_input("Customs duty (% of CIF value)", value=default_q_duty_pct, step=0.1, format="%.2f")
+        q_inland    = st.number_input(f"Inland/port handling per shipment ({st.session_state.config['currency']})", value=default_q_inland, step=10.0, format="%.2f")
+        q_other_u   = st.number_input(f"Other fees per unit ({st.session_state.config['currency']})", value=default_q_other_u, step=0.1, format="%.2f")
         st.markdown('</div>', unsafe_allow_html=True)
+        
+        # Handle save button click
+        if save_button_qo:
+            state_data = {
+                "q_product": q_product,
+                "q_qty": q_qty,
+                "q_sell": q_sell,
+                "q_exw": q_exw,
+                "ship_type": ship_type,
+                "q_quote_type": q_quote_type if 'q_quote_type' in locals() else None,
+                "q_freight_quote": q_freight_quote if 'q_freight_quote' in locals() else None,
+                "q_units_per_ctr": q_units_per_ctr if 'q_units_per_ctr' in locals() else None,
+                "unit_volume_m3": unit_volume_m3 if 'unit_volume_m3' in locals() else None,
+                "lcl_rate_per_cbm": lcl_rate_per_cbm if 'lcl_rate_per_cbm' in locals() else None,
+                "incoterm_q": incoterm_q,
+                "q_ins_pct": q_ins_pct,
+                "q_duty_pct": q_duty_pct,
+                "q_inland": q_inland,
+                "q_other_u": q_other_u,
+                "config": st.session_state.config.copy(),
+                "tab": "Quick Order"
+            }
+            save_current_state("Quick Order", state_data, save_name_qo if save_name_qo else None)
 
     with right:
         import math
